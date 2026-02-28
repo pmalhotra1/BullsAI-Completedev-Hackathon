@@ -1,0 +1,275 @@
+version: "3.9"
+
+# ============================================================
+# Local Development Stack - Store Associate Knowledge System
+# ============================================================
+# Usage: pnpm docker:up
+# ============================================================
+
+services:
+  # ─── PostgreSQL (Primary Database) ───────────────────────
+  postgres:
+    image: postgres:15-alpine
+    container_name: saks-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: store_associate_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ../../data/schemas/postgresql-init.sql:/docker-entrypoint-initdb.d/01-init.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - saks-network
+
+  # ─── Redis (Cache + State) ────────────────────────────────
+  redis:
+    image: redis:7-alpine
+    container_name: saks-redis
+    restart: unless-stopped
+    command: redis-server --appendonly yes --requirepass ""
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - saks-network
+
+  # ─── MongoDB (Document Store) ─────────────────────────────
+  mongodb:
+    image: mongo:7.0
+    container_name: saks-mongodb
+    restart: unless-stopped
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: root
+      MONGO_INITDB_ROOT_PASSWORD: password
+      MONGO_INITDB_DATABASE: store_associate_docs
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongodb_data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - saks-network
+
+  # ─── Elasticsearch (Full-Text Search) ────────────────────
+  elasticsearch:
+    image: elasticsearch:8.11.0
+    container_name: saks-elasticsearch
+    restart: unless-stopped
+    environment:
+      - discovery.type=single-node
+      - xpack.security.enabled=false
+      - ES_JAVA_OPTS=-Xms512m -Xmx512m
+    ports:
+      - "9200:9200"
+      - "9300:9300"
+    volumes:
+      - elasticsearch_data:/usr/share/elasticsearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:9200/_cluster/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+    networks:
+      - saks-network
+
+  # ─── Zookeeper (Required for Kafka) ──────────────────────
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.5.0
+    container_name: saks-zookeeper
+    restart: unless-stopped
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+    ports:
+      - "2181:2181"
+    volumes:
+      - zookeeper_data:/var/lib/zookeeper/data
+    networks:
+      - saks-network
+
+  # ─── Kafka (Message Queue) ────────────────────────────────
+  kafka:
+    image: confluentinc/cp-kafka:7.5.0
+    container_name: saks-kafka
+    restart: unless-stopped
+    depends_on:
+      - zookeeper
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://localhost:9092,PLAINTEXT_INTERNAL://kafka:29092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_INTERNAL:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT_INTERNAL
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+    ports:
+      - "9092:9092"
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD", "kafka-broker-api-versions", "--bootstrap-server", "localhost:9092"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+    networks:
+      - saks-network
+
+  # ─── Phase 2: Agent Services ─────────────────────────────
+  product-agent:
+    build:
+      context: ../../
+      dockerfile: infrastructure/docker/Dockerfile.node
+      args:
+        APP: product-agent
+    container_name: saks-product-agent
+    restart: unless-stopped
+    env_file: ../../.env
+    environment:
+      - PRODUCT_AGENT_PORT=4001
+    ports:
+      - "4001:4001"
+    depends_on:
+      - redis
+    networks:
+      - saks-network
+    profiles:
+      - agents
+
+  inventory-agent:
+    build:
+      context: ../../
+      dockerfile: infrastructure/docker/Dockerfile.node
+      args:
+        APP: inventory-agent
+    container_name: saks-inventory-agent
+    restart: unless-stopped
+    env_file: ../../.env
+    environment:
+      - INVENTORY_AGENT_PORT=4002
+    ports:
+      - "4002:4002"
+    networks:
+      - saks-network
+    profiles:
+      - agents
+
+  safety-agent:
+    build:
+      context: ../../
+      dockerfile: infrastructure/docker/Dockerfile.node
+      args:
+        APP: safety-agent
+    container_name: saks-safety-agent
+    restart: unless-stopped
+    env_file: ../../.env
+    environment:
+      - SAFETY_AGENT_PORT=4003
+    ports:
+      - "4003:4003"
+    depends_on:
+      - redis
+    networks:
+      - saks-network
+    profiles:
+      - agents
+
+  policy-agent:
+    build:
+      context: ../../
+      dockerfile: infrastructure/docker/Dockerfile.node
+      args:
+        APP: policy-agent
+    container_name: saks-policy-agent
+    restart: unless-stopped
+    env_file: ../../.env
+    environment:
+      - POLICY_AGENT_PORT=4004
+    ports:
+      - "4004:4004"
+    depends_on:
+      - redis
+    networks:
+      - saks-network
+    profiles:
+      - agents
+
+  ingestion-worker:
+    build:
+      context: ../../
+      dockerfile: infrastructure/docker/Dockerfile.node
+      args:
+        APP: ingestion-worker
+    container_name: saks-ingestion-worker
+    restart: unless-stopped
+    env_file: ../../.env
+    depends_on:
+      - kafka
+      - redis
+    networks:
+      - saks-network
+    profiles:
+      - workers
+
+  # ─── Redis Commander (Dev UI) ─────────────────────────────
+  redis-commander:
+    image: rediscommander/redis-commander:latest
+    container_name: saks-redis-ui
+    restart: unless-stopped
+    environment:
+      - REDIS_HOSTS=local:redis:6379
+    ports:
+      - "8081:8081"
+    depends_on:
+      - redis
+    networks:
+      - saks-network
+    profiles:
+      - debug
+
+  # ─── Kibana (Elasticsearch UI) ───────────────────────────
+  kibana:
+    image: kibana:8.11.0
+    container_name: saks-kibana
+    restart: unless-stopped
+    environment:
+      - ELASTICSEARCH_HOSTS=http://elasticsearch:9200
+    ports:
+      - "5601:5601"
+    depends_on:
+      - elasticsearch
+    networks:
+      - saks-network
+    profiles:
+      - debug
+
+# ─── Volumes ──────────────────────────────────────────────
+volumes:
+  postgres_data:
+  redis_data:
+  mongodb_data:
+  elasticsearch_data:
+  zookeeper_data:
+  kafka_data:
+
+# ─── Networks ─────────────────────────────────────────────
+networks:
+  saks-network:
+    driver: bridge

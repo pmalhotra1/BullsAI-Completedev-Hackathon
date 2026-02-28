@@ -1,0 +1,39 @@
+{
+  "name": "@saks/coordinator-service",
+  "version": "1.0.0",
+  "description": "LangGraph coordinator agent - routes queries to specialist agents with RBAC",
+  "main": "./dist/index.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "dev": "tsx watch src/index.ts",
+    "start": "node dist/index.js",
+    "type-check": "tsc --noEmit",
+    "test": "jest",
+    "test:unit": "jest --testPathPattern=unit",
+    "clean": "rimraf dist *.tsbuildinfo"
+  },
+  "dependencies": {
+    "@saks/shared-types": "workspace:*",
+    "@saks/rbac-engine": "workspace:*",
+    "@langchain/langgraph": "^0.2.0",
+    "@langchain/openai": "^0.3.0",
+    "@langchain/core": "^0.3.0",
+    "fastify": "^4.26.0",
+    "@fastify/cors": "^9.0.0",
+    "ioredis": "^5.3.0",
+    "nanoid": "^5.0.0",
+    "zod": "^3.22.0",
+    "pino": "^8.19.0",
+    "pino-pretty": "^11.0.0",
+    "dotenv": "^16.4.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.11.0",
+    "typescript": "^5.4.0",
+    "tsx": "^4.7.0",
+    "rimraf": "^5.0.0",
+    "jest": "^29.7.0",
+    "ts-jest": "^29.1.0",
+    "@types/jest": "^29.5.0"
+  }
+}

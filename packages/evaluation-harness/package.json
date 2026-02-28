@@ -1,0 +1,37 @@
+{
+  "name": "@saks/evaluation-harness",
+  "version": "1.0.0",
+  "description": "End-to-end evaluation harness for SAKS agent routing, safety, PII, and latency",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "bin": {
+    "saks-eval": "./dist/runner.js"
+  },
+  "exports": {
+    ".": {
+      "import": "./dist/index.js",
+      "types":  "./dist/index.d.ts"
+    }
+  },
+  "scripts": {
+    "build":      "tsc -p tsconfig.json",
+    "dev":        "tsc -p tsconfig.json --watch",
+    "clean":      "rimraf dist",
+    "type-check": "tsc --noEmit",
+    "eval":       "node dist/runner.js",
+    "eval:safety":   "node dist/runner.js --category safety",
+    "eval:routing":  "node dist/runner.js --category routing",
+    "eval:rbac":     "node dist/runner.js --category rbac",
+    "eval:pii":      "node dist/runner.js --category pii",
+    "eval:latency":  "node dist/runner.js --category latency"
+  },
+  "dependencies": {
+    "nanoid": "^5.0.0"
+  },
+  "devDependencies": {
+    "typescript": "^5.4.0",
+    "@types/node": "^20.11.0",
+    "rimraf":      "^5.0.0"
+  }
+}

@@ -1,0 +1,60 @@
+# Multi-stage Dockerfile for Node.js microservices
+# ARG APP: the app name (product-agent, inventory-agent, etc.)
+
+ARG APP=web-api
+
+# ─── Build Stage ──────────────────────────────────────────────────────────────
+FROM node:20-alpine AS builder
+
+ARG APP
+WORKDIR /workspace
+
+# Install pnpm
+RUN npm install -g pnpm@9
+
+# Copy workspace files
+COPY package.json pnpm-workspace.yaml tsconfig.base.json ./
+COPY packages/ ./packages/
+COPY apps/${APP}/ ./apps/${APP}/
+
+# Install dependencies for the specific app only
+RUN pnpm install --filter @saks/${APP} --frozen-lockfile
+
+# Build shared packages first
+RUN pnpm --filter @saks/shared-types build || true
+RUN pnpm --filter @saks/rbac-engine build || true
+RUN pnpm --filter @saks/rag-pipeline build || true
+RUN pnpm --filter @saks/safety-guardrails build || true
+
+# Build the target app
+RUN pnpm --filter @saks/${APP} build
+
+# ─── Runtime Stage ────────────────────────────────────────────────────────────
+FROM node:20-alpine AS runtime
+
+ARG APP
+ENV APP_NAME=${APP}
+ENV NODE_ENV=production
+
+WORKDIR /app
+
+# Install pnpm for runtime
+RUN npm install -g pnpm@9
+
+# Copy built artifacts and node_modules
+COPY --from=builder /workspace/node_modules ./node_modules
+COPY --from=builder /workspace/packages ./packages
+COPY --from=builder /workspace/apps/${APP}/dist ./dist
+COPY --from=builder /workspace/apps/${APP}/package.json ./package.json
+
+# Create logs directory
+RUN mkdir -p /app/logs
+
+# Non-root user for security
+RUN addgroup -S saks && adduser -S saks -G saks
+RUN chown -R saks:saks /app
+USER saks
+
+EXPOSE 3000 4000 4001 4002 4003 4004
+
+CMD ["node", "dist/index.js"]

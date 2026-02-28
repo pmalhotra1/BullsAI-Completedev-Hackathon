@@ -1,0 +1,23 @@
+# Store Associate Knowledge System — LangGraph Agents
+# Python 3.11+
+
+# LangGraph + LangChain
+langgraph>=0.2.0
+langchain>=0.3.0
+langchain-core>=0.3.0
+
+# HTTP client for Deploy AI REST API
+requests>=2.31.0
+
+# Environment variables
+python-dotenv>=1.0.0
+
+# Data validation
+pydantic>=2.5.0
+
+# Redis session persistence
+redis>=5.0.0
+
+# Development / testing
+pytest>=7.4.0
+pytest-asyncio>=0.23.0
